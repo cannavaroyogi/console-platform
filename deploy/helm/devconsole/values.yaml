@@ -1,0 +1,117 @@
+# Default values. See deploy/README.md for the deployment options.
+
+image:
+  repository: registry.example.com/devconsole
+  tag: latest
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+replicaCount: 2
+publicURL: https://devconsole.example.com
+logLevel: info
+# Header carrying the real client IP (Traefik sets X-Forwarded-For; behind
+# Cloudflare use CF-Connecting-IP).
+clientIPHeader: X-Forwarded-For
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+# ---------------------------------------------------------------- database
+# The platform pod always receives DB_HOST / DB_PORT / DB_NAME / DB_USER /
+# DB_SSLMODE as env vars and DB_PASSWORD from a Secret. To move PostgreSQL to
+# another VM: set postgres.enabled=false and database.host=<vm-ip-or-dns>.
+database:
+  host: ""            # empty + postgres.enabled=true -> the in-cluster service
+  port: 5432
+  name: devconsole
+  user: devconsole
+  sslmode: require    # require | verify-ca | verify-full | disable
+  # Optional CA bundle (Secret key ca.crt) for verify-ca / verify-full.
+  caSecret: ""
+  # Secret holding the password (key: password). Created by the chart when
+  # empty and postgres.enabled=true (random, kept across upgrades).
+  existingSecret: ""
+  passwordKey: password
+  maxConns: 10
+
+postgres:
+  enabled: true       # run PostgreSQL inside the release namespace
+  image: postgres:16-alpine
+  storage: 10Gi
+  storageClass: ""
+  tls: true           # self-signed server certificate (kept across upgrades)
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+# ---------------------------------------------------------------- redis
+redis:
+  enabled: true       # rate limit + Jenkins cache shared by replicas
+  image: redis:7-alpine
+  url: ""             # external Redis (redis:// or rediss://) when enabled=false
+  existingSecret: ""  # Secret with key "url" for an external Redis
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# ---------------------------------------------------------------- secrets
+secrets:
+  # KEK file ({"current":"v1","keys":{"v1":"<base64 32B>"}}). Strongly
+  # recommended: create it yourself (devconsole gen-kek) and back it up offline.
+  kekSecret: devconsole-kek
+  sessionSecret: devconsole-session
+  # Generate missing secrets on install (resource-policy: keep). Back up the
+  # KEK right after install: kubectl get secret devconsole-kek -o yaml.
+  generate: false
+
+# ---------------------------------------------------------------- jenkins
+jenkins:
+  url: ""             # https://jenkins.example.internal
+  user: svc-devconsole
+  tokenSecret: devconsole-jenkins   # Secret with key "token"
+  caSecret: ""        # Secret with key ca.crt for an internal CA
+  # IP of the Jenkins VM, used in the NetworkPolicy egress rule.
+  cidr: ""
+
+session:
+  idleTimeout: 30m
+  absoluteTimeout: 8h
+  cookieSecure: true
+
+exec:
+  idleTimeout: 15m
+  maxDuration: 2h
+  maxPerUser: 3
+
+# ---------------------------------------------------------------- ingress
+ingressRoute:
+  enabled: true                 # Traefik IngressRoute (traefik.io/v1alpha1)
+  host: devconsole.example.com
+  entryPoints: [websecure]
+  tlsSecret: ""                 # empty -> Traefik default certificate
+  rateLimit: { average: 50, burst: 100 }
+  ipAllowList: []               # e.g. [10.0.0.0/8, 203.0.113.10/32]
+  extraMiddlewares: []          # [{name: x, namespace: y}]
+
+ingress:
+  enabled: false                # plain networking.k8s.io Ingress instead
+  className: ""
+  host: devconsole.example.com
+  tlsSecret: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: false
+  # CIDRs of registered clusters' API servers, OSS, etc.
+  extraEgressCIDRs: []
+
+# Optionally bootstrap RBAC so this platform can manage the cluster it runs in
+# (same as deploy/cluster-bootstrap/devconsole-rbac.yaml).
+bootstrapLocalCluster:
+  enabled: false
+  # namespaces opened to group devconsole:developers
+  developerNamespaces: []
+
+podDisruptionBudget:
+  minAvailable: 1

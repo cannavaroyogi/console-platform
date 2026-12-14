@@ -1,0 +1,38 @@
+# This VM (single-node k3s, Traefik, behind Cloudflare).
+image:
+  repository: localhost:5001/devconsole   # in-cluster registry, see registry.yaml
+  tag: latest                              # overridden by install.sh
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+publicURL: https://console.goylearncloud.xyz
+clientIPHeader: CF-Connecting-IP
+
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 384Mi }
+
+# PostgreSQL runs in the same namespace. To move it to another VM later:
+#   postgres.enabled=false, database.host=<db-vm>, database.existingSecret=<secret with key password>
+database:
+  sslmode: require
+postgres:
+  enabled: true
+  storage: 5Gi
+redis:
+  enabled: true
+
+secrets:
+  kekSecret: devconsole-kek        # created by install.sh (back it up!)
+  sessionSecret: devconsole-session
+  generate: false
+
+ingressRoute:
+  enabled: true
+  host: console.goylearncloud.xyz
+  entryPoints: [web, websecure]
+  tlsSecret: console-tls           # copy of the *.goylearncloud.xyz wildcard
+
+bootstrapLocalCluster:
+  enabled: true                    # platform can manage this k3s itself
+  developerNamespaces: [topology-demo]

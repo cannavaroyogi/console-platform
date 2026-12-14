@@ -1,0 +1,96 @@
+# Small demo workload to try Topology / Pods / Exec / Logs (optional).
+#   kubectl apply -f deploy/vm-local/demo-app.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devconsole-demo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: demo-env, namespace: devconsole-demo }
+data: { APP_ENV: demo, LOG_LEVEL: info }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: demo-creds, namespace: devconsole-demo }
+type: Opaque
+stringData: { DB_PASSWORD: not-a-real-password }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-api
+  namespace: devconsole-demo
+  annotations:
+    devconsole/jenkins-job: demo-api
+    devconsole/build: demo-api/main#1
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: demo-api } }
+  template:
+    metadata: { labels: { app: demo-api } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c]
+          args:
+            - |
+              i=0; mkdir -p /tmp/www; echo ok > /tmp/www/index.html; httpd -p 8080 -h /tmp/www
+              while true; do i=$((i+1))
+                case $((i % 7)) in
+                  0) echo "{\"level\":\"warn\",\"msg\":\"slow upstream\",\"ms\":$((i*13 % 900))}";;
+                  3) echo "ERROR payment timeout id=$i";;
+                  *) echo "INFO request handled id=$i env=$APP_ENV";;
+                esac; sleep 2; done
+          envFrom: [{ configMapRef: { name: demo-env } }]
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: demo-creds, key: DB_PASSWORD } }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 } }
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+        - name: sidecar
+          image: busybox:1.36
+          command: [sh, -c, 'while true; do echo "DEBUG sidecar heartbeat"; sleep 5; done']
+          resources:
+            requests: { cpu: 1m, memory: 4Mi }
+            limits: { cpu: 20m, memory: 16Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: demo-api, namespace: devconsole-demo }
+spec:
+  selector: { app: demo-api }
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: demo-api, namespace: devconsole-demo }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: demo-api }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: { name: demo-api, namespace: devconsole-demo }
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`demo-api.devconsole.internal`) && PathPrefix(`/v1`)
+      services: [{ name: demo-api, port: 8080 }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: devconsole-developers, namespace: devconsole-demo }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: devconsole-developer }
+subjects: [{ kind: Group, name: "devconsole:developers", apiGroup: rbac.authorization.k8s.io }]

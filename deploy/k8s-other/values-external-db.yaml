@@ -1,0 +1,19 @@
+# Option B2 — Kubernetes cluster, PostgreSQL on another VM (see ../db-vm).
+# The API pods get DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_SSLMODE as env and
+# DB_PASSWORD from Secret devconsole-db (key "password"):
+#
+#   kubectl -n devconsole-system create secret generic devconsole-db --from-literal=password='<db password>'
+#   kubectl -n devconsole-system create secret generic devconsole-db-ca --from-file=ca.crt=../db-vm/certs/ca.crt
+#   helm upgrade --install devconsole ../helm/devconsole -n devconsole-system -f values-bundled.yaml -f values-external-db.yaml
+postgres:
+  enabled: false
+database:
+  host: 10.0.0.50              # DB VM IP or DNS name
+  port: 5432
+  name: devconsole
+  user: devconsole
+  sslmode: verify-full         # needs caSecret and a cert whose SAN matches host
+  caSecret: devconsole-db-ca
+  existingSecret: devconsole-db
+networkPolicy:
+  extraEgressCIDRs: [10.0.0.50/32]

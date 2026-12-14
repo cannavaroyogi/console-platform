@@ -1,0 +1,7 @@
+# Packs a binary built on the host (make build) — used on VMs without Docker
+# (kaniko in-cluster build, see deploy/vm-local/build-image.sh).
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY bin/devconsole /devconsole
+USER 65532:65532
+EXPOSE 8080 9090
+ENTRYPOINT ["/devconsole"]

@@ -1,0 +1,9 @@
+# One per namespace opened to developers (replace NAMESPACE). Kubernetes RBAC is
+# the outer fence; finer permissions (exec yes/no, …) are set in Dev Console.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devconsole-developers
+  namespace: werewolf3d
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: devconsole-developer}
+subjects: [{kind: Group, name: "devconsole:developers", apiGroup: rbac.authorization.k8s.io}]

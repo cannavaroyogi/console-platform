@@ -1,0 +1,6 @@
+apiVersion: v2
+name: devconsole
+description: Dev Console — topology, pods/exec, live logs and Jenkins pipelines for developers
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,55 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $fn := include "dc.fullname" . }}
+# API pods: ingress only from the ingress controller (any namespace pod with
+# Traefik) on 8080; egress to DNS, PostgreSQL, Redis, Jenkins and listed CIDRs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-api
+  labels: {{- include "dc.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "dc.selector" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8080 }, { port: 9090 }]
+  egress:
+    - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    {{- if .Values.postgres.enabled }}
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: postgres } } }]
+      ports: [{ port: 5432 }]
+    {{- else }}
+    - ports: [{ port: {{ .Values.database.port }} }]
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: redis } } }]
+      ports: [{ port: 6379 }]
+    {{- end }}
+    {{- if .Values.jenkins.cidr }}
+    - to: [{ ipBlock: { cidr: {{ .Values.jenkins.cidr | quote }} } }]
+      ports: [{ port: 443 }]
+    {{- end }}
+    # Kubernetes API servers of registered clusters (restrict with extraEgressCIDRs)
+    {{- if not .Values.networkPolicy.extraEgressCIDRs }}
+    - ports: [{ port: 443 }, { port: 6443 }]
+    {{- end }}
+    {{- range .Values.networkPolicy.extraEgressCIDRs }}
+    - to: [{ ipBlock: { cidr: {{ . | quote }} } }]
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-data
+  labels: {{- include "dc.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [postgres, redis] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "dc.selector" . | nindent 14 }}
+{{- end }}

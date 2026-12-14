@@ -1,0 +1,17 @@
+# build output
+/bin/
+web/node_modules/
+web/.next/
+web/out/
+web/tsconfig.tsbuildinfo
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+
+# secrets / local env
+.env
+*.env
+*.pem
+*.key
+*.crt
+secrets/
+certs/

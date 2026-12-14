@@ -1,0 +1,92 @@
+# Option C — plain VM/server with Docker (no Kubernetes needed for the platform
+# itself; clusters are registered in the UI with a ServiceAccount token).
+#   ./init.sh            # secrets + TLS certs for PostgreSQL + .env
+#   docker compose up -d --build
+#   docker compose exec -T api /devconsole create-admin you@example.com "Your Name" <<< 'StrongPassw0rd!'
+# Put a TLS reverse proxy (Caddy below, Traefik, Nginx) in front of port 8080.
+name: devconsole
+
+services:
+  api:
+    build: { context: ../.., dockerfile: Dockerfile }
+    image: devconsole:local
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      PUBLIC_URL: https://${DEVCONSOLE_HOST}
+      CLIENT_IP_HEADER: X-Forwarded-For
+      # ---- database (point DB_HOST at another VM to move PostgreSQL out)
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-devconsole}
+      DB_USER: ${DB_USER:-devconsole}
+      DB_SSLMODE: ${DB_SSLMODE:-verify-full}
+      DB_SSLROOTCERT: /run/secrets/db_ca
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      REDIS_URL_FILE: /run/secrets/redis_url
+      KEK_FILE: /run/secrets/kek
+      SESSION_KEY_FILE: /run/secrets/session_key
+      JENKINS_URL: ${JENKINS_URL:-}
+      JENKINS_USER: ${JENKINS_USER:-svc-devconsole}
+      JENKINS_API_TOKEN_FILE: /run/secrets/jenkins_token
+    secrets: [db_password, db_ca, redis_url, kek, session_key, jenkins_token]
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-devconsole}
+      POSTGRES_USER: ${DB_USER:-devconsole}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      PGDATA: /var/lib/postgresql/data/pgdata
+    # Postgres insists that its key is owned by the postgres user: copy it in first.
+    entrypoint: ["sh", "-c", "install -o postgres -g postgres -m 600 /certs/server.key /var/lib/postgresql/server.key && install -o postgres -g postgres -m 644 /certs/server.crt /var/lib/postgresql/server.crt && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/var/lib/postgresql/server.crt", "-c", "ssl_key_file=/var/lib/postgresql/server.key",
+              "-c", "ssl_min_protocol_version=TLSv1.2", "-c", "password_encryption=scram-sha-256"]
+    secrets: [db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./certs:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$(cat /run/secrets/redis_password)\" --save '' --appendonly no --maxmemory 96mb --maxmemory-policy allkeys-lru"]
+    secrets: [redis_password]
+
+  # Optional TLS reverse proxy with automatic Let's Encrypt certificates.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DEVCONSOLE_HOST: "${DEVCONSOLE_HOST}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    network_mode: host
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  db_ca: { file: ./certs/ca.crt }
+  redis_password: { file: ./secrets/redis_password }
+  redis_url: { file: ./secrets/redis_url }
+  kek: { file: ./secrets/kek.json }
+  session_key: { file: ./secrets/session_key }
+  jenkins_token: { file: ./secrets/jenkins_token }
+
+volumes:
+  pgdata: {}
+  caddy: {}

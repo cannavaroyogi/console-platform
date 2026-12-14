@@ -1,0 +1,48 @@
+# Small in-cluster registry for images built with kaniko (no Docker on this VM).
+# kaniko pushes through the Service; containerd pulls via localhost:5001 (hostPort).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: registry-data
+  namespace: devconsole-system
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: devconsole-system
+  labels: { app: devconsole-registry }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: devconsole-registry } }
+  template:
+    metadata: { labels: { app: devconsole-registry } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: registry
+          image: registry:2
+          ports:
+            - { containerPort: 5000, hostPort: 5001, hostIP: 127.0.0.1 }
+          env:
+            - { name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true" }
+          volumeMounts: [{ name: data, mountPath: /var/lib/registry }]
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: registry-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: devconsole-system
+spec:
+  selector: { app: devconsole-registry }
+  ports: [{ port: 5000, targetPort: 5000 }]

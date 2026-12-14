@@ -1,0 +1,39 @@
+# Option B1 — another Kubernetes/k3s cluster, everything in one namespace
+# (API + PostgreSQL + Redis). Push the image built from ../../Dockerfile first.
+#
+#   kubectl create ns devconsole-system
+#   ./create-secrets.sh devconsole-system          # KEK + session key (back up the KEK!)
+#   helm upgrade --install devconsole ../helm/devconsole -n devconsole-system -f values-bundled.yaml
+image:
+  repository: registry.example.com/devconsole
+  tag: "CHANGE-ME"
+imagePullSecrets: []        # [{name: acr-pull}]
+
+publicURL: https://devconsole.example.com
+clientIPHeader: X-Forwarded-For
+
+postgres:
+  enabled: true
+  storage: 10Gi
+  storageClass: ""          # default StorageClass
+redis:
+  enabled: true
+
+ingressRoute:               # Traefik; set enabled=false and ingress.enabled=true for nginx etc.
+  enabled: true
+  host: devconsole.example.com
+  entryPoints: [websecure]
+  tlsSecret: devconsole-tls
+  ipAllowList: []           # office / VPN / ZTNA ranges
+
+jenkins:
+  url: ""                   # https://jenkins.example.internal (token in Secret devconsole-jenkins, key "token")
+  user: svc-devconsole
+
+networkPolicy:
+  enabled: true
+  extraEgressCIDRs: []      # API servers of registered clusters, e.g. [10.0.0.10/32]
+
+bootstrapLocalCluster:
+  enabled: true             # let the platform manage the cluster it runs in
+  developerNamespaces: []
