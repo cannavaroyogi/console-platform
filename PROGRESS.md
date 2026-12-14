@@ -73,7 +73,7 @@ Spesifikasi lengkap ada di `plan.md`; dokumen ini mencatat keputusan, status, da
 3. Opsional (ditawarkan, belum diminta): sembunyikan graph/daftar pods kalau RoleBinding namespace belum ada
    (sekarang graph & daftar pods tetap tampil via SA platform; describe/logs/exec/restart/scale ditolak).
 4. Opsional: namespace lain yang mau dibuka → lihat `deploy/AKSES-NAMESPACE.md`.
-5. Kode belum di git (`git init` belum dilakukan).
+5. Kode sudah di git: `git@github.com:cannavaroyogi/console-platform.git` (branch `main`, repo GitHub memakai object format SHA-256 — clone dengan git ≥ 2.42).
 
 ## 7. Peta file
 
